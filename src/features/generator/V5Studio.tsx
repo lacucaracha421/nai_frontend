@@ -99,6 +99,15 @@ function readSavedSplitPct(key: string, fallback: number, min: number, max: numb
   return fallback;
 }
 
+function readSavedBool(key: string, fallback: boolean) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === "1" || raw === "true") return true;
+    if (raw === "0" || raw === "false") return false;
+  } catch {}
+  return fallback;
+}
+
 const SECTION_CONFIG: Record<PromptSectionKey, { title: string; categories: TagCategory[]; tagPrefix?: string; placeholder: string }> = {
   artist: { title: "작가", categories: ["artist", "general", "meta"], tagPrefix: "artist:", placeholder: "artist:toma 또는 toma로 검색 가능" },
   other: { title: "장면", categories: ["general", "copyright", "meta"], placeholder: "장면, 행동, 구도, 배경…" },
@@ -353,6 +362,14 @@ export function V5Studio() {
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<number | null>(null);
   const [imagesHidden, setImagesHidden] = useState(false);
+  const [historyCollapsed, setHistoryCollapsed] = useState<boolean>(() => readSavedBool("nai-v5-history-collapsed", false));
+  const toggleHistoryCollapsed = () => {
+    setHistoryCollapsed((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("nai-v5-history-collapsed", next ? "1" : "0"); } catch {}
+      return next;
+    });
+  };
   const loader = useImageLoader();
   const [sideSlot, setSideSlot] = useState<HTMLDivElement | null>(null);
   const viewport = useVisualViewport();
@@ -1449,7 +1466,7 @@ export function V5Studio() {
         </header>
 
         <section className="s11-canvas-zone">
-          <div className={`s11-stage-main ${images.length <= 1 ? "no-rail" : ""}`}>
+          <div className={`s11-stage-main ${images.length <= 1 ? "no-rail" : historyCollapsed ? "rail-collapsed" : ""}`}>
             <button
               type="button"
               className="s11-hero"
@@ -1463,19 +1480,46 @@ export function V5Studio() {
             </button>
 
             {images.length > 1 && (
-              <aside className="s11-session-rail" aria-label="세션 이미지">
-                {images.map((image, index) => ({ image, index })).reverse().map(({ image, index }) => (
+              historyCollapsed ? (
+                <button
+                  type="button"
+                  className="s11-rail-expand"
+                  aria-label={`이전 기록 펼치기 (${images.length}장)`}
+                  aria-expanded={false}
+                  title={`이전 기록 펼치기 (${images.length}장)`}
+                  onClick={toggleHistoryCollapsed}
+                >
+                  <Icon name="left" />
+                  <span>{images.length}</span>
+                </button>
+              ) : (
+                <aside className="s11-session-rail" aria-label="세션 이미지">
                   <button
                     type="button"
-                    key={`${image.createdAt}-${index}`}
-                    className={`s11-rail-item ${index === active ? "active" : ""}`}
-                    aria-pressed={index === active}
-                    onClick={() => { if (!imagesHidden) setActiveImage(index); }}
+                    className="s11-rail-collapse"
+                    aria-label="이전 기록 접기"
+                    aria-expanded={true}
+                    title="이전 기록 접기"
+                    onClick={toggleHistoryCollapsed}
                   >
-                    {imagesHidden ? <PrivacyGlyph /> : <img src={image.src} alt="" />}
+                    <span>{images.length}</span>
+                    <Icon name="right" />
                   </button>
-                ))}
-              </aside>
+                  <div className="s11-rail-list">
+                    {images.map((image, index) => ({ image, index })).reverse().map(({ image, index }) => (
+                      <button
+                        type="button"
+                        key={`${image.createdAt}-${index}`}
+                        className={`s11-rail-item ${index === active ? "active" : ""}`}
+                        aria-pressed={index === active}
+                        onClick={() => { if (!imagesHidden) setActiveImage(index); }}
+                      >
+                        {imagesHidden ? <PrivacyGlyph /> : <img src={image.src} alt="" />}
+                      </button>
+                    ))}
+                  </div>
+                </aside>
+              )
             )}
           </div>
 
