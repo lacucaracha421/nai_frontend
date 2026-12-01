@@ -1,4 +1,20 @@
-import type { GenerationDraft, NovelAiImageRequest } from "./types";
+import type { PreciseReference } from "../../types/generation";
+import type { GenerationDraft, NovelAiImageRequest, V5DirectorReferenceCaption } from "./types";
+
+export function resolveReferenceCaption(
+  ref: Pick<PreciseReference, "mode" | "preferSameOutfit">,
+): V5DirectorReferenceCaption {
+  if (ref.mode === "character&style") {
+    return ref.preferSameOutfit ? "character&style" : "character&style_anyoutfit";
+  }
+  if (ref.mode === "character") {
+    return ref.preferSameOutfit ? "character_mainoutfit" : "character";
+  }
+  if (ref.mode === "outfit") {
+    return "costume";
+  }
+  return "style";
+}
 
 export function cleanPart(value: string) {
   return value
@@ -123,16 +139,13 @@ export function buildNovelAiRequest(draft: GenerationDraft): NovelAiImageRequest
   if (enabledRefs.length > 0) {
     parameters.normalize_reference_strength_multiple = true;
     parameters.director_reference_descriptions = enabledRefs.map((ref) => ({
-      caption: { base_caption: ref.mode, char_captions: [] },
+      caption: { base_caption: resolveReferenceCaption(ref), char_captions: [] },
       legacy_uc: false,
     }));
     parameters.director_reference_information_extracted = enabledRefs.map(() => 1);
     parameters.director_reference_strength_values = enabledRefs.map((ref) => ref.strength);
-    parameters.director_reference_secondary_strength_values = enabledRefs.map((ref) =>
-      ref.mode === "character" || ref.mode === "character&style"
-        ? (ref.preferSameOutfit ? 0 : 1)
-        : 0,
-    );
+    // NovelAI V5 locks reference fidelity to 1 (wire value is 1 - fidelity = 0).
+    parameters.director_reference_secondary_strength_values = enabledRefs.map(() => 0);
     parameters.director_reference_images_cached = enabledRefs.map((ref, index) => ({
       cache_secret_key: ref.cacheSecretKey,
       data: `director_ref_${index}`,

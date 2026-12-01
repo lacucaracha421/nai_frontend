@@ -1,4 +1,4 @@
-import type { CharacterPrompt, GenerationSettings, NovelAiV5Model, PreciseReference, ReferenceMode } from "../../types/generation";
+import type { CharacterPrompt, GenerationSettings, NovelAiV5Model, PreciseReference } from "../../types/generation";
 
 export type GenerationDraft = {
   artistPrompt: string;
@@ -11,8 +11,16 @@ export type GenerationDraft = {
   settings: GenerationSettings;
 };
 
+export type V5DirectorReferenceCaption =
+  | "character&style"
+  | "character&style_anyoutfit"
+  | "character"
+  | "character_mainoutfit"
+  | "style"
+  | "costume";
+
 export type V5DirectorReferenceDescription = {
-  caption: { base_caption: ReferenceMode; char_captions: [] };
+  caption: { base_caption: V5DirectorReferenceCaption; char_captions: [] };
   legacy_uc: false;
 };
 
