@@ -12,7 +12,7 @@ import {
 } from "./quickCopyStorage";
 import "./tagDictionaryManager.css";
 
-export type ManageableDictTab = "artists" | "tags" | "actions";
+export type ManageableDictTab = "artists" | "characters" | "tags" | "actions";
 
 type EditDraft = {
   index: number | null; // null = new item
@@ -55,7 +55,13 @@ export function TagDictionaryManagerSheet({ initialTab = "artists", onClose }: P
       index: null,
       title: "",
       prompt: "",
-      category: tab === "tags" ? (sub !== "전체" ? sub : TAG_CATEGORIES[0]) : tab === "actions" ? (sub !== "전체" ? sub : "장면") : "",
+      category: tab === "tags"
+        ? (sub !== "전체" ? sub : TAG_CATEGORIES[0])
+        : tab === "characters"
+          ? (sub !== "전체" ? sub : "캐릭터")
+          : tab === "actions"
+            ? (sub !== "전체" ? sub : "장면")
+            : "",
       aliases: "",
       note: "",
     });
@@ -70,6 +76,17 @@ export function TagDictionaryManagerSheet({ initialTab = "artists", onClose }: P
       const item = data.artists[index];
       if (!item) return;
       setDraft({ index, title: item.title ?? "", prompt: item.name, category: "", aliases: "", note: item.note ?? "" });
+    } else if (tab === "characters") {
+      const item = data.characters[index];
+      if (!item) return;
+      setDraft({
+        index,
+        title: item.title ?? item.name ?? "",
+        prompt: item.prompt ?? item.name ?? "",
+        category: item.category ?? "캐릭터",
+        aliases: item.aliases ?? "",
+        note: item.note ?? "",
+      });
     } else if (tab === "actions") {
       const item = data.actions[index];
       if (!item) return;
@@ -109,6 +126,22 @@ export function TagDictionaryManagerSheet({ initialTab = "artists", onClose }: P
       if (draft.index === null) nextList.unshift(entry);
       else nextList[draft.index] = entry;
       commit({ ...data, artists: nextList });
+    } else if (tab === "characters") {
+      const prompt = draft.prompt.trim();
+      const title = draft.title.trim() || prompt;
+      if (!prompt) return;
+      const nextList: StoredAction[] = [...data.characters];
+      const entry: StoredAction = {
+        title,
+        prompt,
+        category: draft.category.trim() || "캐릭터",
+        aliases: draft.aliases.trim(),
+        note: draft.note.trim(),
+        pinned: draft.index !== null ? nextList[draft.index]?.pinned : false,
+      };
+      if (draft.index === null) nextList.unshift(entry);
+      else nextList[draft.index] = entry;
+      commit({ ...data, characters: nextList });
     } else if (tab === "actions") {
       const prompt = draft.prompt.trim();
       const title = draft.title.trim() || prompt;
@@ -149,6 +182,9 @@ export function TagDictionaryManagerSheet({ initialTab = "artists", onClose }: P
     if (tab === "artists") {
       const next = data.artists.map((item, i) => (i === index ? { ...item, pinned: !item.pinned } : item));
       commit({ ...data, artists: next });
+    } else if (tab === "characters") {
+      const next = data.characters.map((item, i) => (i === index ? { ...item, pinned: !item.pinned } : item));
+      commit({ ...data, characters: next });
     } else if (tab === "actions") {
       const next = data.actions.map((item, i) => (i === index ? { ...item, pinned: !item.pinned } : item));
       commit({ ...data, actions: next });
@@ -160,6 +196,7 @@ export function TagDictionaryManagerSheet({ initialTab = "artists", onClose }: P
 
   const removeAt = (index: number) => {
     if (tab === "artists") commit({ ...data, artists: data.artists.filter((_, i) => i !== index) });
+    else if (tab === "characters") commit({ ...data, characters: data.characters.filter((_, i) => i !== index) });
     else if (tab === "actions") commit({ ...data, actions: data.actions.filter((_, i) => i !== index) });
     else commit({ ...data, tags: data.tags.filter((_, i) => i !== index) });
     if (draft?.index === index) setDraft(null);
@@ -180,6 +217,22 @@ export function TagDictionaryManagerSheet({ initialTab = "artists", onClose }: P
           category: "",
           pinned: !!item.pinned,
           hay: `${customTitle} ${item.name} ${item.note ?? ""}`.toLowerCase(),
+        };
+      });
+    }
+    if (tab === "characters") {
+      return data.characters.map((item, index) => {
+        const prompt = item.prompt ?? item.name ?? "";
+        const title = item.title ?? item.name ?? prompt;
+        const category = (item.category ?? "캐릭터").trim() || "캐릭터";
+        return {
+          index,
+          title,
+          meta: [category, (item.note ?? "").trim()].filter(Boolean).join(" · "),
+          tooltip: prompt,
+          category,
+          pinned: !!item.pinned,
+          hay: `${title} ${prompt} ${category} ${item.aliases ?? ""} ${item.note ?? ""}`.toLowerCase(),
         };
       });
     }
@@ -255,6 +308,7 @@ export function TagDictionaryManagerSheet({ initialTab = "artists", onClose }: P
           <div className="dict-mgr-tabs" role="tablist">
             {([
               ["artists", `작가 (${data.artists.length})`],
+              ["characters", `캐릭터 (${data.characters.length})`],
               ["tags", `구도 (${data.tags.length})`],
               ["actions", `행동 (${data.actions.length})`],
             ] as Array<[ManageableDictTab, string]>).map(([key, label]) => (
@@ -392,7 +446,7 @@ export function TagDictionaryManagerSheet({ initialTab = "artists", onClose }: P
                       <input
                         value={draft.category}
                         onChange={(event) => setDraft({ ...draft, category: event.target.value })}
-                        placeholder="예: 장면, 포즈, 표정"
+                        placeholder={tab === "characters" ? "예: 캐릭터, 외형, 의상, 표정" : "예: 장면, 포즈, 행동"}
                       />
                     </label>
                   )}

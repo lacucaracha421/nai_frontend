@@ -1,14 +1,15 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { PromptSectionKey } from "../../types/generation";
 import { Icon } from "../../components/Icon";
 import { splitTags } from "../prompt/tagChips";
 import { compositionGlyph } from "./compositionGlyphs";
 import {
+  CHARACTER_CATEGORIES,
   QUICKCOPY_UPDATED_EVENT,
   fetchDefaultDictionaryTags,
   formatArtistPrompt,
   readQuickCopyData,
   writeQuickCopyData,
+  type PresetSectionKey,
   type StoredQuickCopy,
   type StoredTag,
 } from "./quickCopyStorage";
@@ -16,7 +17,7 @@ import { classifySexTag, SEX_CATEGORY_ORDER, type RawSexTag } from "./sexTagMeta
 import type { ManageableDictTab } from "./TagDictionaryManagerSheet";
 import "./inlineDictionary.css";
 
-export type InlineDictCategory = "artists" | "tags" | "actions" | "sex";
+export type InlineDictCategory = "artists" | "characters" | "tags" | "actions" | "sex";
 
 type DictItem = {
   key: string;
@@ -46,8 +47,9 @@ function normTag(value: string) {
   return value.replace(/_/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-export function defaultDictCategory(destination: PromptSectionKey): InlineDictCategory {
+export function defaultDictCategory(destination: PresetSectionKey): InlineDictCategory {
   if (destination === "artist") return "artists";
+  if (destination === "character") return "characters";
   if (destination === "other") return "actions";
   return "tags";
 }
@@ -71,7 +73,7 @@ function orderSubCategories(present: string[], preferred: string[]) {
 }
 
 type Props = {
-  destination: PromptSectionKey;
+  destination: PresetSectionKey;
   currentValue: string;
   onToggleTag: (prompt: string) => void;
   onOpenManager?: (tab: ManageableDictTab) => void;
@@ -150,6 +152,23 @@ export function InlineTagDictionary({ destination, currentValue, onToggleTag, on
             pinned: !!a.pinned,
           };
         });
+    }
+    if (cat === "characters") {
+      return stored.characters
+        .map((c) => {
+          const prompt = (c.prompt ?? c.name ?? "").trim();
+          const title = (c.title ?? c.name ?? prompt).trim();
+          return {
+            key: `character:${prompt}`,
+            title,
+            prompt,
+            tooltip: prompt,
+            sub: (c.category ?? "캐릭터").trim() || "캐릭터",
+            search: `${title} ${prompt} ${c.category ?? ""} ${c.aliases ?? ""} ${c.note ?? ""}`.toLowerCase(),
+            pinned: !!c.pinned,
+          };
+        })
+        .filter((item) => item.prompt);
     }
     if (cat === "actions") {
       return stored.actions
@@ -231,7 +250,9 @@ export function InlineTagDictionary({ destination, currentValue, onToggleTag, on
       ? orderSubCategories(present, SEX_CATEGORY_ORDER)
       : cat === "tags"
         ? orderSubCategories(present, TAG_SECTION_ORDER)
-        : present;
+        : cat === "characters"
+          ? orderSubCategories(present, [...CHARACTER_CATEGORIES])
+          : present;
     return ["전체", ...ordered];
   }, [cat, items]);
 
@@ -290,11 +311,14 @@ export function InlineTagDictionary({ destination, currentValue, onToggleTag, on
     }
     const next: StoredQuickCopy = {
       artists: [...stored.artists],
+      characters: [...stored.characters],
       actions: [...stored.actions],
       tags: [...stored.tags],
     };
     if (cat === "artists") {
       next.artists = next.artists.map((a) => (`artist:${a.name}` === item.key ? { ...a, pinned: !a.pinned } : a));
+    } else if (cat === "characters") {
+      next.characters = next.characters.map((c) => ((c.prompt ?? c.name ?? "").trim() === item.prompt ? { ...c, pinned: !c.pinned } : c));
     } else if (cat === "actions") {
       next.actions = next.actions.map((a) => ((a.prompt ?? a.name ?? "").trim() === item.prompt ? { ...a, pinned: !a.pinned } : a));
     } else if (cat === "tags") {
@@ -344,6 +368,7 @@ export function InlineTagDictionary({ destination, currentValue, onToggleTag, on
         <div className="inline-dict-cats" role="tablist">
           {([
             ["artists", "작가"],
+            ["characters", "캐릭터"],
             ["tags", "구도"],
             ["actions", "행동"],
             ["sex", "Sex"],
@@ -410,7 +435,11 @@ export function InlineTagDictionary({ destination, currentValue, onToggleTag, on
 
       {filtered.length === 0 ? (
         <div className="inline-dict-empty">
-          {cat === "actions" && items.length === 0 ? "저장된 행동 태그가 없습니다." : "검색 결과가 없습니다."}
+          {cat === "characters" && items.length === 0
+            ? "저장된 캐릭터 태그가 없습니다."
+            : cat === "actions" && items.length === 0
+              ? "저장된 행동 태그가 없습니다."
+              : "검색 결과가 없습니다."}
         </div>
       ) : (
         <div className="inline-dict-grid">

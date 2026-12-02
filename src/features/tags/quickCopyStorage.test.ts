@@ -3,6 +3,7 @@ import {
   QUICKCOPY_STORAGE_KEY,
   readQuickCopyData,
   saveArtistPreset,
+  savePresetToDestination,
   saveSectionPreset,
 } from "./quickCopyStorage";
 
@@ -102,24 +103,43 @@ describe("saveArtistPreset & saveSectionPreset", () => {
     ]);
   });
 
-  it("saves character presets (single or combo) to actions under '캐릭터' category", () => {
+  it("saves character presets to dedicated characters tab and honors explicit destination picks", () => {
     const single = saveSectionPreset("character", "maid dress", "메이드복");
-    expect(single).toEqual({ status: "saved", targetLabel: "행동", title: "메이드복" });
+    expect(single).toEqual({ status: "saved", targetLabel: "캐릭터", title: "메이드복" });
+
+    const outfit = savePresetToDestination("characters:의상", "school swimsuit, wet", "수영복");
+    expect(outfit).toEqual({ status: "saved", targetLabel: "캐릭터", title: "수영복" });
 
     const unnamed = saveSectionPreset("character", "cat ears, bell collar");
-    expect(unnamed).toEqual({ status: "saved", targetLabel: "행동", title: "새 캐릭터(1)" });
+    expect(unnamed).toEqual({ status: "saved", targetLabel: "캐릭터", title: "새 캐릭터(1)" });
 
-    expect(readQuickCopyData().actions[0]).toMatchObject({
+    const stored = readQuickCopyData();
+    expect(stored.actions).toEqual([]);
+    expect(stored.characters[0]).toMatchObject({
       title: "새 캐릭터(1)",
       prompt: "cat ears, bell collar",
       category: "캐릭터",
       pinned: false,
     });
-    expect(readQuickCopyData().actions[1]).toMatchObject({
+    expect(stored.characters[1]).toMatchObject({
+      title: "수영복",
+      prompt: "school swimsuit, wet",
+      category: "의상",
+      pinned: false,
+    });
+    expect(stored.characters[2]).toMatchObject({
       title: "메이드복",
       prompt: "maid dress",
       category: "캐릭터",
       pinned: false,
+    });
+
+    const angle = savePresetToDestination("tags:시점", "dutch angle", "기울임");
+    expect(angle).toEqual({ status: "saved", targetLabel: "구도", title: "기울임" });
+    expect(readQuickCopyData().tags[0]).toMatchObject({
+      title: "기울임",
+      prompt: "dutch angle",
+      category: "시점",
     });
   });
 

@@ -629,9 +629,25 @@
   align-items: center;
   gap: 5px;
 }
+.s11-artist-save-select {
+  flex: none;
+  height: 30px;
+  max-width: 128px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+.s11-artist-save-select:focus {
+  border-color: var(--md-sys-color-primary);
+}
 .s11-artist-save-input {
   flex: 1;
-  min-width: 120px;
+  min-width: 110px;
   max-width: 240px;
   height: 30px;
   padding: 0 9px;

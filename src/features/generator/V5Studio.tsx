@@ -22,7 +22,12 @@ import { randomCharacterPool, randomPickLabel, type RandomCharacterPick } from "
 import { QuickCopySheet } from "../tags/QuickCopySheet";
 import { InlineTagDictionary } from "../tags/InlineTagDictionary";
 import { TagDictionaryManagerSheet, type ManageableDictTab } from "../tags/TagDictionaryManagerSheet";
-import { saveSectionPresetWithDefaults, type PresetSectionKey } from "../tags/quickCopyStorage";
+import {
+  PRESET_SAVE_OPTIONS,
+  defaultPresetDestination,
+  savePresetToDestinationWithDefaults,
+  type PresetSectionKey,
+} from "../tags/quickCopyStorage";
 import type { TagCategory } from "../tags/localTagIndex";
 import { SettingsSheet, type SettingsScope } from "../options/SettingsSheet";
 import { ImageViewer } from "../../components/ImageViewer";
@@ -347,6 +352,7 @@ export function V5Studio() {
   const [presetSaveOpen, setPresetSaveOpen] = useState(false);
   const [presetSaveName, setPresetSaveName] = useState("");
   const [presetSaveTarget, setPresetSaveTarget] = useState<string | null>(null);
+  const [presetSaveDest, setPresetSaveDest] = useState<string>("actions:장면");
   const [stagePct, setStagePct] = useState<number>(() => readSavedSplitPct("nai-v5-split-stage-pct", 56, 16, 74));
   const [wideCanvasPct, setWideCanvasPct] = useState<number>(() => readSavedSplitPct("nai-v5-split-wide-pct", 48, 28, 68));
   const [resizingSplit, setResizingSplit] = useState(false);
@@ -689,6 +695,7 @@ export function V5Studio() {
       return;
     }
     setPresetSaveTarget(overrideTarget ?? null);
+    setPresetSaveDest(defaultPresetDestination(presetSection));
     setPresetSaveName("");
     setPresetSaveOpen(true);
   };
@@ -699,16 +706,17 @@ export function V5Studio() {
     const targetSection = presetSection;
     const raw = presetSaveTarget ?? latestPromptForPresetSection(targetSection);
     const titleInput = presetSaveName;
+    const destinationId = presetSaveDest;
     closePresetSave();
-    const result = await saveSectionPresetWithDefaults(targetSection, raw, titleInput);
+    const result = await savePresetToDestinationWithDefaults(destinationId, raw, titleInput);
     if (result.status === "empty") {
       showNotice(`저장할 ${presetSectionTitle(targetSection)} 태그가 없습니다`);
     } else if (result.status === "duplicate") {
       showNotice(`이미 태그사전 '${result.targetLabel}'에 있는 조합입니다`);
     } else if (result.status === "updated") {
-      showNotice(`프리셋 이름 변경 · ${result.title ?? ""}`);
+      showNotice(`태그사전 '${result.targetLabel}' 업데이트 · ${result.title ?? ""}`);
     } else {
-      const label = result.title || `${presetSectionTitle(targetSection)} 조합`;
+      const label = result.title || `${result.targetLabel} 조합`;
       showNotice(`태그사전 '${result.targetLabel}'에 저장됨 · ${label}`);
     }
   };
@@ -1218,6 +1226,20 @@ export function V5Studio() {
           void submitSectionPreset();
         }}
       >
+        <select
+          className="s11-artist-save-select"
+          aria-label="저장할 태그사전 구분"
+          value={presetSaveDest}
+          onChange={(event) => setPresetSaveDest(event.target.value)}
+        >
+          {(["작가", "캐릭터", "행동", "구도"] as const).map((group) => (
+            <optgroup key={group} label={group}>
+              {PRESET_SAVE_OPTIONS.filter((opt) => opt.group === group).map((opt) => (
+                <option key={opt.id} value={opt.id}>{opt.label}</option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
         <input
           className="s11-artist-save-input"
           type="text"
@@ -1680,7 +1702,7 @@ export function V5Studio() {
           {inlineDictOpen ? (
             <>
               <InlineTagDictionary
-                destination={section ?? "other"}
+                destination={presetSection ?? "other"}
                 currentValue={sectionValue}
                 onToggleTag={toggleDictionaryTag}
                 onOpenManager={(manageTab) => setDictManagerTab(manageTab)}
