@@ -433,6 +433,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   white-space: nowrap;
 }
 .s11-chip-bar-actions button .ui-icon { width: 15px; height: 15px; }

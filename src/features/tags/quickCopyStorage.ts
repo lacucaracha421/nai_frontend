@@ -7,6 +7,8 @@
 import type { PromptSectionKey } from "../../types/generation";
 import { splitTags } from "../prompt/tagChips";
 
+export type PresetSectionKey = PromptSectionKey | "character";
+
 export type StoredArtist = { name: string; title?: string; note?: string; pinned?: boolean };
 export type StoredAction = {
   title?: string;
@@ -148,7 +150,7 @@ export function saveArtistPreset(rawPrompt: string, rawTitle?: string): SaveArti
 }
 
 export function saveSectionPreset(
-  section: PromptSectionKey,
+  section: PresetSectionKey,
   rawPrompt: string,
   rawTitle?: string,
   defaultTags: StoredTag[] = [],
@@ -163,14 +165,15 @@ export function saveSectionPreset(
   }
 
   const cleanPrompt = splitTags(rawPrompt).join(", ");
-  const targetLabel = section === "other" ? "행동" : "구도";
+  const isActionSection = section === "other" || section === "character";
+  const targetLabel = isActionSection ? "행동" : "구도";
   if (!cleanPrompt) return { status: "empty", targetLabel };
 
   const cleanTitle = (rawTitle ?? "").trim();
   const targetKey = normalizePromptPresetKey(cleanPrompt);
   const current = readQuickCopyData(defaultTags);
 
-  if (section === "other") {
+  if (isActionSection) {
     const existingIndex = current.actions.findIndex((item) => {
       const prompt = (item?.prompt ?? item?.name ?? "").trim();
       return prompt !== "" && normalizePromptPresetKey(prompt) === targetKey;
@@ -189,13 +192,13 @@ export function saveSectionPreset(
     }
 
     const resolvedTitle = cleanTitle || nextAutoPresetTitle(
-      "새 행동",
+      section === "character" ? "새 캐릭터" : "새 행동",
       current.actions.map((item) => item.title || item.name || ""),
     );
     const entry: StoredAction = {
       title: resolvedTitle,
       prompt: cleanPrompt,
-      category: "장면",
+      category: section === "character" ? "캐릭터" : "장면",
       aliases: "",
       note: "",
       pinned: false,
@@ -238,7 +241,7 @@ export function saveSectionPreset(
 }
 
 export async function saveSectionPresetWithDefaults(
-  section: PromptSectionKey,
+  section: PresetSectionKey,
   rawPrompt: string,
   rawTitle?: string,
 ): Promise<SavePresetResult> {

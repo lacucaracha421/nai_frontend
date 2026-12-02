@@ -22,7 +22,7 @@ import { randomCharacterPool, randomPickLabel, type RandomCharacterPick } from "
 import { QuickCopySheet } from "../tags/QuickCopySheet";
 import { InlineTagDictionary } from "../tags/InlineTagDictionary";
 import { TagDictionaryManagerSheet, type ManageableDictTab } from "../tags/TagDictionaryManagerSheet";
-import { saveSectionPresetWithDefaults } from "../tags/quickCopyStorage";
+import { saveSectionPresetWithDefaults, type PresetSectionKey } from "../tags/quickCopyStorage";
 import type { TagCategory } from "../tags/localTagIndex";
 import { SettingsSheet, type SettingsScope } from "../options/SettingsSheet";
 import { ImageViewer } from "../../components/ImageViewer";
@@ -652,13 +652,15 @@ export function V5Studio() {
     }
   };
 
+  const presetSection: PresetSectionKey | null = tab === "reference" ? null : tab === "character" ? "character" : section;
+
   useEffect(() => {
     if (presetSaveOpen) {
       setPresetSaveOpen(false);
       setPresetSaveName("");
       setPresetSaveTarget(null);
     }
-  }, [tab, fixedPart]);
+  }, [tab, fixedPart, activeCharacterId]);
 
   const closePresetSave = () => {
     setPresetSaveOpen(false);
@@ -666,20 +668,24 @@ export function V5Studio() {
     setPresetSaveTarget(null);
   };
 
-  const latestPromptForSection = (sec: PromptSectionKey) => {
+  const latestPromptForPresetSection = (sec: PresetSectionKey) => {
     const state = useGenerationStore.getState();
     if (sec === "artist") return state.artistPrompt;
     if (sec === "other") return state.otherPrompt;
     if (sec === "quality") return state.qualityPrompt;
-    return state.negativePrompt;
+    if (sec === "negative") return state.negativePrompt;
+    const currentChar = state.characters.find((item) => item.id === activeCharacterId) ?? state.characters[0];
+    return currentChar?.prompt ?? "";
   };
 
+  const presetSectionTitle = (sec: PresetSectionKey) => (sec === "character" ? "캐릭터" : SECTION_CONFIG[sec].title);
+
   const openPresetSave = (overrideTarget?: string) => {
-    if (!section) return;
+    if (!presetSection) return;
     boardTools.current?.flush();
-    const raw = overrideTarget ?? latestPromptForSection(section);
+    const raw = overrideTarget ?? latestPromptForPresetSection(presetSection);
     if (!raw.trim()) {
-      showNotice(`저장할 ${sectionTitle} 태그가 없습니다`);
+      showNotice(`저장할 ${presetSectionTitle(presetSection)} 태그가 없습니다`);
       return;
     }
     setPresetSaveTarget(overrideTarget ?? null);
@@ -688,21 +694,21 @@ export function V5Studio() {
   };
 
   const submitSectionPreset = async () => {
-    if (!section) return;
+    if (!presetSection) return;
     boardTools.current?.flush();
-    const targetSection = section;
-    const raw = presetSaveTarget ?? latestPromptForSection(targetSection);
+    const targetSection = presetSection;
+    const raw = presetSaveTarget ?? latestPromptForPresetSection(targetSection);
     const titleInput = presetSaveName;
     closePresetSave();
     const result = await saveSectionPresetWithDefaults(targetSection, raw, titleInput);
     if (result.status === "empty") {
-      showNotice(`저장할 ${SECTION_CONFIG[targetSection].title} 태그가 없습니다`);
+      showNotice(`저장할 ${presetSectionTitle(targetSection)} 태그가 없습니다`);
     } else if (result.status === "duplicate") {
       showNotice(`이미 태그사전 '${result.targetLabel}'에 있는 조합입니다`);
     } else if (result.status === "updated") {
       showNotice(`프리셋 이름 변경 · ${result.title ?? ""}`);
     } else {
-      const label = result.title || `${SECTION_CONFIG[targetSection].title} 조합`;
+      const label = result.title || `${presetSectionTitle(targetSection)} 조합`;
       showNotice(`태그사전 '${result.targetLabel}'에 저장됨 · ${label}`);
     }
   };
@@ -733,14 +739,17 @@ export function V5Studio() {
   };
 
   const toggleDictionaryTag = (tag: string) => {
+    const isCharTarget = tab === "character" && !!activeCharacter;
     const targetSection: PromptSectionKey = section ?? "other";
-    const currentText = targetSection === "artist"
-      ? artist
-      : targetSection === "other"
-        ? other
-        : targetSection === "quality"
-          ? quality
-          : negative;
+    const currentText = isCharTarget
+      ? (activeCharacter?.prompt ?? "")
+      : targetSection === "artist"
+        ? artist
+        : targetSection === "other"
+          ? other
+          : targetSection === "quality"
+            ? quality
+            : negative;
     const norm = (v: string) => v.replace(/_/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
     const list = splitTags(currentText);
     const parts = splitTags(tag);
@@ -754,6 +763,14 @@ export function V5Studio() {
         used.add(found);
         matchedIndices.push(found);
       }
+    }
+    if (isCharTarget && activeCharacter) {
+      checkpointCharacter();
+      const next = matchedIndices.length === parts.length
+        ? removeTagsAt(currentText, matchedIndices)
+        : insertTagsAt(currentText, tag);
+      updateCharacter(activeCharacter.id, { prompt: next });
+      return;
     }
     if (matchedIndices.length === parts.length) {
       setPrompt(targetSection, removeTagsAt(currentText, matchedIndices));
@@ -1186,44 +1203,48 @@ export function V5Studio() {
     ? SECTION_CONFIG[section]
     : { categories: CHARACTER_CATEGORIES, placeholder: "캐릭터 외형과 의상 태그", tagPrefix: undefined };
 
-  const presetSaveForm = section ? (
-    <form
-      className="s11-artist-save-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submitSectionPreset();
-      }}
-    >
-      <input
-        className="s11-artist-save-input"
-        type="text"
-        value={presetSaveName}
-        onChange={(event) => setPresetSaveName(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && event.nativeEvent.isComposing) {
-            event.preventDefault();
-            return;
-          }
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            closePresetSave();
-          }
+  const presetSaveForm = presetSection ? (() => {
+    const pickedTags = presetSaveTarget ? splitTags(presetSaveTarget) : [];
+    const placeholder = pickedTags.length === 1
+      ? `'${pickedTags[0]}' 별명 (비우면 자동 이름)`
+      : pickedTags.length > 1
+        ? `선택 ${pickedTags.length}개 별명 (비우면 자동 이름)`
+        : `${sectionTitle} 별명 입력 (비우면 자동 이름)`;
+    return (
+      <form
+        className="s11-artist-save-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submitSectionPreset();
         }}
-        placeholder={
-          presetSaveTarget
-            ? `선택 ${splitTags(presetSaveTarget).length}개 별명 (비우면 자동 이름)`
-            : `${sectionTitle} 별명 입력 (비우면 자동 이름)`
-        }
-        aria-label={`${sectionTitle} 프리셋 별명`}
-        autoFocus
-      />
-      <button type="submit" className="s11-fixed-btn active">저장</button>
-      <button type="button" className="s11-fixed-btn" onClick={closePresetSave}>취소</button>
-    </form>
-  ) : null;
+      >
+        <input
+          className="s11-artist-save-input"
+          type="text"
+          value={presetSaveName}
+          onChange={(event) => setPresetSaveName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && event.nativeEvent.isComposing) {
+              event.preventDefault();
+              return;
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              closePresetSave();
+            }
+          }}
+          placeholder={placeholder}
+          aria-label={`${sectionTitle} 프리셋 별명`}
+          autoFocus
+        />
+        <button type="submit" className="s11-fixed-btn active">저장</button>
+        <button type="button" className="s11-fixed-btn" onClick={closePresetSave}>취소</button>
+      </form>
+    );
+  })() : null;
 
-  const presetSaveButton = section ? (
+  const presetSaveButton = presetSection ? (
     <button
       type="button"
       className="s11-fixed-btn"
@@ -1269,6 +1290,18 @@ export function V5Studio() {
       <button type="button" className="s11-char-pill" onClick={() => setCharacterSheet(true)}>
         <Icon name="sliders" />관리
       </button>
+      <span className="s11-header-sep" aria-hidden="true" />
+      <button
+        type="button"
+        className={`s11-fixed-btn ${inlineDictOpen ? "active" : ""}`}
+        onClick={() => {
+          setLibraryOpen(false);
+          setInlineDictOpen((open) => !open);
+        }}
+      >
+        <Icon name="book" />태그사전
+      </button>
+      {presetSaveButton}
     </>
   ) : tab === "other" ? (
     <>
@@ -1719,7 +1752,7 @@ export function V5Studio() {
                   keyboardOpen={viewport.keyboard}
                   onQuickGenerate={() => generateNow(boardTools.current ?? undefined)}
                   generateDisabled={busy}
-                  onSaveSelection={section ? (picked) => openPresetSave(picked) : undefined}
+                  onSaveSelection={presetSection ? (picked) => openPresetSave(picked) : undefined}
                   renderTools={(tools) => {
                     boardTools.current = tools;
                     return s11BottomDock(tools);

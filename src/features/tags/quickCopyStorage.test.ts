@@ -102,6 +102,27 @@ describe("saveArtistPreset & saveSectionPreset", () => {
     ]);
   });
 
+  it("saves character presets (single or combo) to actions under '캐릭터' category", () => {
+    const single = saveSectionPreset("character", "maid dress", "메이드복");
+    expect(single).toEqual({ status: "saved", targetLabel: "행동", title: "메이드복" });
+
+    const unnamed = saveSectionPreset("character", "cat ears, bell collar");
+    expect(unnamed).toEqual({ status: "saved", targetLabel: "행동", title: "새 캐릭터(1)" });
+
+    expect(readQuickCopyData().actions[0]).toMatchObject({
+      title: "새 캐릭터(1)",
+      prompt: "cat ears, bell collar",
+      category: "캐릭터",
+      pinned: false,
+    });
+    expect(readQuickCopyData().actions[1]).toMatchObject({
+      title: "메이드복",
+      prompt: "maid dress",
+      category: "캐릭터",
+      pinned: false,
+    });
+  });
+
   it("returns empty for blank input", () => {
     expect(saveArtistPreset(" ,  ")).toEqual({ status: "empty" });
     expect(saveSectionPreset("other", " , ")).toEqual({ status: "empty", targetLabel: "행동" });

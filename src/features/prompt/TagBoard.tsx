@@ -1,4 +1,4 @@
-import { useDesktopLayout, nativeTextTarget } from "../../app/desktopLayout";
+import { useDesktopLayout, isDesktopPlatform, nativeTextTarget } from "../../app/desktopLayout";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { searchLocalTags, type LocalTag, type TagCategory } from "../tags/localTagIndex";
@@ -70,7 +70,7 @@ type Props = {
   keyboardOpen?: boolean;
   onQuickGenerate?: () => void;
   generateDisabled?: boolean;
-  /** Optional action when multiple chips are selected (e.g. save selected artist combo as preset). */
+  /** Optional action when one or more chips are selected (e.g. save selected tag(s) as preset). */
   onSaveSelection?: (selectedText: string) => void;
 };
 
@@ -168,6 +168,7 @@ export function TagBoard({
   onSaveSelection,
 }: Props) {
   const desktop = useDesktopLayout();
+  const isPc = typeof navigator !== "undefined" && isDesktopPlatform(navigator.userAgent);
   const tags = useMemo(() => splitTags(value), [value]);
   const [selected, setSelected] = useState<number | null>(null);
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(() => new Set());
@@ -236,6 +237,9 @@ export function TagBoard({
   const toggleSelect = (index: number) => {
     setSelectedIndices((current) => {
       const next = new Set(current);
+      if (next.size === 0 && selectedRef.current !== null) {
+        next.add(selectedRef.current);
+      }
       if (next.has(index)) {
         next.delete(index);
         if (next.size === 0) {
@@ -348,11 +352,11 @@ export function TagBoard({
       selectSingle(commitDraft(true)(index));
       return;
     }
-    if (desktop && event?.shiftKey && selected !== null) {
+    if (event?.shiftKey && selected !== null) {
       selectRange(selectionAnchorRef.current ?? selected, index);
       return;
     }
-    if (desktop && (event?.ctrlKey || event?.metaKey)) {
+    if (event?.ctrlKey || event?.metaKey) {
       toggleSelect(index);
       return;
     }
@@ -500,7 +504,7 @@ export function TagBoard({
       const next = moveTagAt(current, selected, direction);
       if (next !== current) {
         apply(next, selected);
-        setSelected(selected + direction);
+        selectSingle(selected + direction);
       }
     }
     if (action === "edit") startEdit(selected);
@@ -578,7 +582,7 @@ export function TagBoard({
   };
 
   useEffect(() => {
-    if (!desktop) return;
+    if (!desktop && !isPc) return;
     const onKey = (event: KeyboardEvent) => {
       if (nativeTextTarget(event.target) || (selected === null && selectedIndices.size === 0)) return;
       if (event.key === "Delete" || event.key === "Backspace") {
@@ -907,6 +911,23 @@ export function TagBoard({
                   clearSelection();
                   requestAnimationFrame(() => dockInputRef.current?.focus({ preventScroll: true }));
                 }}>수정</button>
+                {hasSingleSel && onSaveSelection && (
+                  <button
+                    type="button"
+                    data-keeps-selection
+                    onPointerDown={keepFocus}
+                    onClick={() => {
+                      if (selected === null) return;
+                      const picked = tags[selected];
+                      clearSelection();
+                      if (picked) onSaveSelection(picked);
+                    }}
+                    aria-label="프리셋 저장"
+                    title="태그사전에 저장"
+                  >
+                    <Icon name="save" />저장
+                  </button>
+                )}
                 <button type="button" className="danger" data-keeps-selection disabled={!hasSel} onPointerDown={keepFocus} onClick={() => bubbleAction("delete")} aria-label="삭제"><Icon name="trash" /></button>
               </>
             )}
@@ -942,6 +963,7 @@ export function TagBoard({
                   onPointerDown={(event) => {
                     clearHold();
                     suppressClickRef.current = false;
+                    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
                     const startX = event.clientX;
                     const startY = event.clientY;
                     const pointerId = event.pointerId;
@@ -959,18 +981,18 @@ export function TagBoard({
                       suppressClickRef.current = false;
                       return;
                     }
-                    if (desktop && event.shiftKey && selected !== null) {
+                    if (event.shiftKey && selected !== null) {
                       selectRange(selectionAnchorRef.current ?? selected, index);
                       return;
                     }
-                    if (desktop && (event.ctrlKey || event.metaKey)) {
+                    if (event.ctrlKey || event.metaKey) {
                       toggleSelect(index);
                       return;
                     }
                     if (!multiSelected && selected === index) clearSelection();
                     else selectSingle(index);
                   }}
-                  onDoubleClick={desktop ? () => {
+                  onDoubleClick={desktop || isPc ? () => {
                     const orig = tags[index];
                     setDraft({ mode: "edit", index, text: orig, original: orig });
                     clearSelection();
