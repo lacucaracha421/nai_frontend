@@ -136,6 +136,23 @@ export function initialDraft(startEditing: boolean | undefined, value: string): 
   return startEditing ? { mode: "new", at: tagCount(value), text: "" } : null;
 }
 
+/** Next highlighted suggestion index for arrow navigation, or null to let the input handle the key. */
+export function stepSuggestionIndex(input: {
+  key: string;
+  current: number;
+  count: number;
+  caretAtEnd: boolean;
+}): number | null {
+  const { key, current, count, caretAtEnd } = input;
+  if (count <= 0) return null;
+  const safe = Math.min(Math.max(current, 0), count - 1);
+  if (key === "ArrowDown") return (safe + 1) % count;
+  if (key === "ArrowUp") return (safe - 1 + count) % count;
+  if (key === "ArrowRight" && caretAtEnd) return (safe + 1) % count;
+  if (key === "ArrowLeft" && safe > 0) return safe - 1;
+  return null;
+}
+
 /** Whether a pointerdown target is outside the bubble, the chips and selection tools. */
 export function closesBubble(target: { closest: (selector: string) => unknown } | null) {
   return !target || !target.closest(KEEPS_BUBBLE);
@@ -183,6 +200,8 @@ export function TagBoard({
   const suppressClickRef = useRef(false);
   const [armed, setArmed] = useState<number | null>(null);
   const [suggestions, setSuggestions] = useState<LocalTag[]>([]);
+  const [suggestIndex, setSuggestIndex] = useState(0);
+  const suggestPillRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [bubble, setBubble] = useState<Anchor | null>(null);
   const [listTop, setListTop] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -413,8 +432,8 @@ export function TagBoard({
     return () => observer.disconnect();
   }, [anchored]);
 
-  const draftText = desktop ? (draft?.text ?? "") : (draft?.mode === "edit" ? draft.text : dockText);
-  const drafting = desktop ? draft !== null : (draft !== null || !!dockText.trim());
+  const draftText = draft?.mode === "edit" ? draft.text : dockText;
+  const drafting = draft !== null || !!dockText.trim();
 
   // Editing mode is reported before paint, so the layout switches in the same frame as the tap.
   const editingChangeRef = useRef(onEditingChange);
@@ -429,12 +448,16 @@ export function TagBoard({
     const query = autocompleteQuery(draftText, tagPrefix);
     if (!drafting || query.length < 2) {
       setSuggestions([]);
+      setSuggestIndex(0);
       return;
     }
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void searchLocalTags(query, categories, 12).then((next) => {
-        if (!cancelled) setSuggestions(next.slice(0, 8));
+        if (!cancelled) {
+          setSuggestions(next.slice(0, 8));
+          setSuggestIndex(0);
+        }
       });
     }, 110);
     return () => {
@@ -442,6 +465,13 @@ export function TagBoard({
       window.clearTimeout(timer);
     };
   }, [draftText, drafting, categories, tagPrefix]);
+
+  useEffect(() => {
+    const pill = suggestPillRefs.current[suggestIndex];
+    if (pill && typeof pill.scrollIntoView === "function") {
+      pill.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [suggestIndex, suggestions]);
 
   // Bubble anchored under the selected chip, clamped to the board.
   useLayoutEffect(() => {
@@ -720,11 +750,13 @@ export function TagBoard({
       setDraft(null);
       setDockText("");
       setSuggestions([]);
+      setSuggestIndex(0);
       return;
     }
     apply(insertTagsAt(valueRef.current, trimmed), tags.length);
     setDockText("");
     setSuggestions([]);
+    setSuggestIndex(0);
   };
 
   const translateDock = async () => {
@@ -760,7 +792,7 @@ export function TagBoard({
     redo: () => restore("redo"),
     flush: () => {
       commitDraft(false);
-      if (!desktop && dockText.trim()) commitDockInput(dockText);
+      if (dockText.trim()) commitDockInput(dockText);
     },
   };
 
@@ -1018,23 +1050,30 @@ export function TagBoard({
 
         <div className="s11-input-dock">
           {suggestions.length > 0 && (
-            <div className="s11-suggest-row">
-              {suggestions.map((tag) => (
-                <button
-                  type="button"
-                  key={tag.raw}
-                  className="s11-suggest-pill"
-                  onPointerDown={keepFocus}
-                  onClick={() => {
-                    const inserted = insertionForSuggestion(tag.display, tag.category, tagPrefix);
-                    commitDockInput(inserted);
-                    onSelectTag?.(tag);
-                  }}
-                >
-                  <span className={`tag-dot ${tag.category}`} />
-                  <span>{tag.display}</span>
-                </button>
-              ))}
+            <div className="s11-suggest-row" role="listbox" aria-label="태그 자동완성 후보">
+              {suggestions.map((tag, idx) => {
+                const active = idx === Math.min(suggestIndex, suggestions.length - 1);
+                return (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    key={tag.raw}
+                    ref={(el) => { suggestPillRefs.current[idx] = el; }}
+                    className={`s11-suggest-pill ${active ? "active" : ""}`}
+                    onPointerDown={keepFocus}
+                    onMouseEnter={() => setSuggestIndex(idx)}
+                    onClick={() => {
+                      const inserted = insertionForSuggestion(tag.display, tag.category, tagPrefix);
+                      commitDockInput(inserted);
+                      onSelectTag?.(tag);
+                    }}
+                  >
+                    <span className={`tag-dot ${tag.category}`} />
+                    <span>{tag.display}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
           <div className="s11-input-bar">
@@ -1064,12 +1103,43 @@ export function TagBoard({
                 setDockText(next.slice(last + 1).trimStart());
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (suggestions.length > 0 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                  const inputEl = event.currentTarget;
+                  const caretAtEnd = inputEl.selectionStart === inputEl.selectionEnd
+                    && inputEl.selectionStart === dockValue.length;
+                  const nextIdx = stepSuggestionIndex({
+                    key: event.key,
+                    current: suggestIndex,
+                    count: suggestions.length,
+                    caretAtEnd,
+                  });
+                  if (nextIdx !== null) {
+                    event.preventDefault();
+                    setSuggestIndex(nextIdx);
+                    return;
+                  }
+                }
+                if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
                   event.preventDefault();
+                  if (suggestions.length > 0 && !event.shiftKey) {
+                    const picked = suggestions[Math.min(suggestIndex, suggestions.length - 1)];
+                    if (picked) {
+                      const inserted = insertionForSuggestion(picked.display, picked.category, tagPrefix);
+                      commitDockInput(inserted);
+                      onSelectTag?.(picked);
+                      return;
+                    }
+                  }
                   commitDockInput(dockValue);
-                } else if (event.key === "Escape" && draft?.mode === "edit") {
-                  setDraft(null);
+                } else if (event.key === "Escape") {
+                  if (suggestions.length > 0) {
+                    event.preventDefault();
+                    setSuggestions([]);
+                    setSuggestIndex(0);
+                  } else if (draft?.mode === "edit") {
+                    setDraft(null);
+                  }
                 }
               }}
             />

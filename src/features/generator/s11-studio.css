@@ -544,6 +544,12 @@
   font-size: 13px;
   white-space: nowrap;
 }
+.s11-suggest-pill.active {
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-weight: 600;
+}
 .s11-input-bar {
   display: flex;
   align-items: center;

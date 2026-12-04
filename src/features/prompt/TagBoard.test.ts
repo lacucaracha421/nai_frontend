@@ -80,3 +80,26 @@ describe("section switch while editing", async () => {
     expect(initialDraft(undefined, "a, b")).toBeNull();
   });
 });
+
+describe("autocomplete keyboard selection", async () => {
+  const { stepSuggestionIndex } = await import("./TagBoard");
+
+  it("cycles through candidates with ArrowDown/ArrowUp and wraps around", () => {
+    expect(stepSuggestionIndex({ key: "ArrowDown", current: 0, count: 3, caretAtEnd: false })).toBe(1);
+    expect(stepSuggestionIndex({ key: "ArrowDown", current: 2, count: 3, caretAtEnd: false })).toBe(0);
+    expect(stepSuggestionIndex({ key: "ArrowUp", current: 0, count: 3, caretAtEnd: false })).toBe(2);
+    expect(stepSuggestionIndex({ key: "ArrowUp", current: 2, count: 3, caretAtEnd: false })).toBe(1);
+  });
+
+  it("supports horizontal ArrowRight/ArrowLeft without blocking mid-word caret editing", () => {
+    expect(stepSuggestionIndex({ key: "ArrowRight", current: 0, count: 3, caretAtEnd: true })).toBe(1);
+    expect(stepSuggestionIndex({ key: "ArrowRight", current: 0, count: 3, caretAtEnd: false })).toBeNull();
+    expect(stepSuggestionIndex({ key: "ArrowLeft", current: 2, count: 3, caretAtEnd: true })).toBe(1);
+    expect(stepSuggestionIndex({ key: "ArrowLeft", current: 0, count: 3, caretAtEnd: true })).toBeNull();
+  });
+
+  it("returns null when there are no candidates or key is unrelated", () => {
+    expect(stepSuggestionIndex({ key: "ArrowDown", current: 0, count: 0, caretAtEnd: true })).toBeNull();
+    expect(stepSuggestionIndex({ key: "a", current: 0, count: 3, caretAtEnd: true })).toBeNull();
+  });
+});
